@@ -781,18 +781,23 @@ fn shot_of(js: &Path, dir: &Path, wanted: &[i64]) -> R<Option<Shot>> {
                 let ops = v["ops"].as_array().map(|a| a.iter().filter_map(|e| Some((e[0].as_i64()?, e[1].as_array()?.iter().filter_map(|b| b.as_str().map(str::to_string)).collect()))).collect()).unwrap_or_default();
                 let prog = if v["prog"].is_null() { None } else { prog_of(&v["prog"]) };
                 mark("Program made");
-                // its solids written out only now: the bake passed stale() and its Program read (a 3D that didn't read
-                // is drawn without them anyway)
-                if v["prog"].is_null() || prog.is_some() {
-                    unpack_solids_into(&v, &solids_dir());
+                // a 3D that didn't read is baked again (drawn without it, the shot would lose its 3D: page-only native)
+                if !v["prog"].is_null() && prog.is_none() {
+                    eprintln!("raea native: the kept bake {}'s 3D didn't read; baking again", p.display());
+                } else {
+                    // its solids written out only now: the bake passed stale() and its Program read (a 3D that didn't read
+                    // is drawn without them anyway)
+                    if v["prog"].is_null() || prog.is_some() {
+                        unpack_solids_into(&v, &solids_dir());
+                    }
+                    if trace() {
+                        eprintln!("raea native: bake read back: {}", laps.iter().map(|(w, ms)| format!("{w} {ms:.0} ms")).collect::<Vec<_>>().join(", "));
+                    }
+                    let num = |k: &str| v[k].as_f64().unwrap_or(0.0);
+                    let _ = std::fs::File::options().append(true).open(p).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+                    raea_runtime_react::startup_mark(&format!("the shot's bake read back ({:.0} ms)", t_ms(t0)));
+                    return Ok(Some(Shot { w: num("w") as u32, h: num("h") as u32, fps: num("fps"), total: num("total") as i64, ops, prog }));
                 }
-                if trace() {
-                    eprintln!("raea native: bake read back: {}", laps.iter().map(|(w, ms)| format!("{w} {ms:.0} ms")).collect::<Vec<_>>().join(", "));
-                }
-                let num = |k: &str| v[k].as_f64().unwrap_or(0.0);
-                let _ = std::fs::File::options().append(true).open(p).and_then(|f| f.set_modified(std::time::SystemTime::now()));
-                raea_runtime_react::startup_mark(&format!("the shot's bake read back ({:.0} ms)", t_ms(t0)));
-                return Ok(Some(Shot { w: num("w") as u32, h: num("h") as u32, fps: num("fps"), total: num("total") as i64, ops, prog }));
             }
             Err(e) => eprintln!("raea native: the kept bake {} can't be used ({e}); baking again", p.display()),
         }
