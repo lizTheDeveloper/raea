@@ -1,7 +1,7 @@
 //! Single-layer see-through bodies (a ghost): Blend never writes depth, so a see-through body drew its own back faces, limbs
 //! and the face card's eyes through itself. A mesh whose Look is flagged single-layer (fx/look.ts: slot f.w = 2, read by
-//! `ShaderExt::single_layer`) is marked `SingleLayer` in the main world; the meshes of one body (the topmost ancestor they
-//! share, `group_of`) are one group. In the Transparent3d phase, after the distance sort, each group's members are drawn
+//! `ShaderExt::single_layer`) is marked `SingleLayer` in the main world; the meshes of one body (the nearest <Model> above them,
+//! `group_of`) are one group. In the Transparent3d phase, after the distance sort, each group's members are drawn
 //! twice, back to back, in the position of the group's first member: first depth-only (the member's own pipeline with colour
 //! writes off and depth writes on, so the same vertex stage: skin, morphs; tested against the opaque depth, so a wall still
 //! hides it), then their ordinary Blend items, whose depth test (GreaterEqual) only the nearest surface of the group passes.
@@ -40,18 +40,26 @@ pub(crate) fn mark(
 #[derive(Resource, Default)]
 pub(crate) struct Groups(HashMap<MainEntity, Entity>);
 
-fn group_of(e: Entity, parents: &Query<&ChildOf>) -> Entity {
+/// The body a mesh belongs to: its nearest ancestor that is a <Model> (a body's own parts, its face card and eyes attached to its
+/// bones, all sit under it), never above it, so two ghosts under one scene root keep a depth pre-pass each; with no Model above it
+/// (a mesh row of its own), the topmost ancestor as before.
+fn group_of(e: Entity, parents: &Query<&ChildOf>, models: &Query<(), With<scene3d::Model3d>>) -> Entity {
     let mut g = e;
-    while let Ok(p) = parents.get(g) {
-        g = p.parent();
+    loop {
+        if models.contains(g) {
+            return g;
+        }
+        match parents.get(g) {
+            Ok(p) => g = p.parent(),
+            Err(_) => return g,
+        }
     }
-    g
 }
 
-pub(crate) fn extract_groups(mut groups: ResMut<Groups>, q: bevy::render::Extract<Query<Entity, With<SingleLayer>>>, parents: bevy::render::Extract<Query<&ChildOf>>) {
+pub(crate) fn extract_groups(mut groups: ResMut<Groups>, q: bevy::render::Extract<Query<Entity, With<SingleLayer>>>, parents: bevy::render::Extract<Query<&ChildOf>>, models: bevy::render::Extract<Query<(), With<scene3d::Model3d>>>) {
     groups.0.clear();
     for e in &q {
-        groups.0.insert(MainEntity::from(e), group_of(e, &parents));
+        groups.0.insert(MainEntity::from(e), group_of(e, &parents, &models));
     }
 }
 
