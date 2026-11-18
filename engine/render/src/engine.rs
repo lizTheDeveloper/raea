@@ -337,14 +337,20 @@ impl Engine {
         // a seek that spawns nothing textured stays one update. RAEA_NO_TEXTURE_WARM=1 turns it off.
         let fresh_maps = std::env::var_os("RAEA_NO_TEXTURE_WARM").is_none()
             && rows.iter().any(|t| t.kind == "mesh" && scene3d::has_maps(&t.vals) && store::find(self.app.world_mut(), &t.kind, &t.id).is_none());
-        if fresh_maps {
+        // (lane a, live player) a mesh row with a `shader` seen first now: shade_rows puts its shader on once the rows are
+        // applied, which only a model's spawn asked for here, so a look that mounted after the first frame (signatures'
+        // [Stars, Tri]: Tri after Stars, a cut) stayed on its plain standard surface (dump: Tri's parts never reached
+        // shade()). It warms the next frame too: its pipeline is new. RAEA_NO_SHADER_ROWS=1: as before.
+        let fresh_shader = std::env::var_os("RAEA_NO_SHADER_ROWS").is_none()
+            && rows.iter().any(|t| t.kind == "mesh" && t.vals.contains_key("shader") && store::find(self.app.world_mut(), &t.kind, &t.id).is_none());
+        if fresh_maps || fresh_shader {
             self.warm_next = true;
             if std::env::var_os("RAEA_DUMP_MESH").is_some() {
-                eprintln!("raea live: new textured mesh rows: the next frame warms up");
+                eprintln!("raea live: new textured/shaded mesh rows (maps {fresh_maps}, shader {fresh_shader}): the next frame warms up");
             }
         }
         let spawned = apply_rows(self.app.world_mut(), &self.dir, rows)?;
-        if spawned {
+        if spawned || fresh_shader {
             scene3d::shade_rows(self.app.world_mut(), rows)?;
         }
         // a camera's frame looks, as the timeline's are each frame (relational), so a live game's look turns on too
