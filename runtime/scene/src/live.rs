@@ -85,6 +85,10 @@ pub(crate) fn cam_keyed(k: &str) -> bool {
 /// A model's posed-node column (models.rs node_columns): node{i}_x, _q_w, _s_z...; its surfaces' (sf{i}_*) and toon
 /// specs' colours (tc{i}_col_*)
 pub(crate) fn node_column(k: &str) -> bool {
+    // node{i}, the name the i-th override is for: it follows the frame's own order of the nodes object, so it's keyed too
+    if k.strip_prefix("node").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit())) {
+        return true;
+    }
     ["node", "sf", "tc"].iter().any(|p| k.strip_prefix(p).and_then(|r| r.split_once('_')).is_some_and(|(i, _)| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit())))
 }
 
@@ -330,6 +334,13 @@ impl LiveScene {
             if kind == "model" {
                 for (k, v) in row.iter().filter(|(k, _)| node_column(k)) {
                     want.insert(k.clone(), v.clone());
+                }
+                // a node column an earlier frame sent that this one doesn't give (the nodes object's order or fields changed: node{i} is
+                // another bone now): NaN, which means not given, so the old bone's pose isn't left on the new one
+                for (k, v) in r.sent.iter() {
+                    if node_column(k) && matches!(v, V::N(n) if !n.is_nan()) && !row.contains_key(k) {
+                        want.insert(k.clone(), V::N(f64::NAN));
+                    }
                 }
             }
             if kind == "mesh" {

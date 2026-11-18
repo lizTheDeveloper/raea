@@ -274,7 +274,7 @@ fn pose_nodes(frame: Res<FrameRows>, models: Query<Entity, With<ModelReady>>, ki
             }
             let ks = &keys[i];
             let Some(name) = v.text(&ks[0]) else { break };
-            let col = |j: usize| v.contains_key(&ks[j + 1]).then(|| v.num(&ks[j + 1], 0.0));
+            let col = |j: usize| v.contains_key(&ks[j + 1]).then(|| v.num(&ks[j + 1], 0.0)).filter(|x| !x.is_nan());
             if let Some(ds) = names.get(name) {
                 let p = (col(0), col(1), col(2));
                 let q = (col(3), col(4), col(5), col(6));
