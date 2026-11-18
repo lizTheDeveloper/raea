@@ -142,6 +142,7 @@ impl Engine {
         );
         // transparent draws in one order, frame to frame and batch to batch (tsort.rs)
         super::tsort::install(&mut app);
+        super::singlelayer::install(&mut app);
         // overlapping fog volumes composited in one order whatever frames came before (raea-sys-fog's FogRank)
         app.sub_app_mut(bevy::render::RenderApp)
             .init_resource::<scene3d::FogOrder>()

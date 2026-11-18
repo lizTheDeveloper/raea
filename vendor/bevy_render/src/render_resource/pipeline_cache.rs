@@ -327,6 +327,14 @@ impl PipelineCache {
         }
     }
 
+    /// The descriptor of a render pipeline already taken into the cache (None while it is only queued).
+    pub fn try_get_render_pipeline_descriptor(&self, id: CachedRenderPipelineId) -> Option<&RenderPipelineDescriptor> {
+        match &self.pipelines.get(id.id())?.descriptor {
+            PipelineDescriptor::RenderPipelineDescriptor(d) => Some(d),
+            _ => None,
+        }
+    }
+
     /// Get the compute pipeline descriptor a cached render pipeline was inserted from.
     ///
     /// See [`PipelineCache::queue_compute_pipeline()`].

@@ -85,6 +85,11 @@ pub struct ExtKey {
 }
 
 impl ShaderExt {
+    /// A Look asking for one layer (fx/look.ts: slot f, index 5, w = 2): engine/render's singlelayer.rs draws the body's meshes
+    /// depth-first so only the nearest surface blends.
+    pub fn single_layer(&self) -> bool {
+        self.slots[5].w == 2.0
+    }
     /// A hash of this extension's uniform values and textures (not its shader: that has its own key), so a cache of shaded
     /// materials tells two extensions of one shader apart.
     pub fn values_key(&self) -> u128 {
