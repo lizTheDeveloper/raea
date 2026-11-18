@@ -21,7 +21,7 @@ impl LiveScene {
             return None;
         }
         // a lens, motion blur or a toon surface's keyed values: the full path, which keys them (camera_of, rows_into_of)
-        if self.cam.keys().any(|k| k.starts_with("lens_") || k.starts_with("mb_")) || self.rows.values().any(|r| ["sh_r", "rim_k", "spec_k", "outline_w"].iter().any(|k| r.first.contains_key(*k))) {
+        if self.cam.keys().any(|k| k.starts_with("lens_") || k.starts_with("mb_")) || self.rows.values().any(|r| ["sh_r", "rim_k", "spec_k", "outline_w"].iter().any(|k| r.first.contains_key(*k) || r.sent.contains_key(*k))) {
             return None;
         }
         let its = items_of(f.scene);
