@@ -151,8 +151,10 @@ impl LiveScene {
         // and each frame's post-processing table and page background (RR1: render = play), and its shot (RR2)
         let keyed = |k: &str| cam_keyed(k) || matches!(k, "frame_sets" | "frame_set_i" | "bg_r" | "bg_g" | "bg_b" | "bg_a" | "bg" | "shot");
         // the ambient and the shot back to 0 when the row stops holding them (no light; the first camera's shot again)
-        for k in cam.keys().map(String::as_str).filter(|k| keyed(k)).chain(["ambient", "shot"]) {
-            let v = cam.get(k).cloned().or_else(|| (matches!(k, "ambient" | "shot") && sent.contains_key(k)).then_some(V::N(0.0)));
+        for k in cam.keys().map(String::as_str).filter(|k| keyed(k)).chain(["ambient", "shot", "ortho"]).filter(|k| *k != "ortho" || std::env::var_os("RAEA_KEEP_ORTHO").is_none()) {
+            // (lane a) `ortho` too: a perspective frame after an orthographic one gives no ortho column, and the live row keeps the last
+            // one sent (rows merge), so the camera stayed orthographic and ignored the cut's fov (organism-engine f135/f405/f1080)
+            let v = cam.get(k).cloned().or_else(|| (matches!(k, "ambient" | "shot" | "ortho") && sent.contains_key(k)).then_some(V::N(0.0)));
             if let Some(v) = v {
                 if sent.get(k) != Some(&v) {
                     sent.insert(k.into(), v.clone());
