@@ -16,6 +16,22 @@ use bevy::render::sync_world::MainEntity;
 #[derive(Resource, Default)]
 pub(crate) struct TieKeys(bevy::platform::collections::HashMap<MainEntity, u64>);
 
+/// Each mesh's world-space AABB centre THIS frame, by main-world entity (render world). Bevy 0.20 keeps a queued Transparent3d
+/// item across frames with the `mesh_center` it had when it was queued, and re-queues only when the entity or its material
+/// changes, so a part that moved since (the organism walks) is sorted at a stale point and the order depends on seek history
+/// (warm f405 != cold f405: frost-{i} against facet-{i}). Every frame the sort below re-derives the centre from the current
+/// GlobalTransform, so draw order is a function of the frame alone.
+#[derive(Resource, Default)]
+pub(crate) struct Centers(bevy::platform::collections::HashMap<MainEntity, Vec3>);
+
+pub(crate) fn extract_centers(mut centers: ResMut<Centers>, q: bevy::render::Extract<Query<(Entity, &GlobalTransform, Option<&bevy::camera::primitives::Aabb>), With<Mesh3d>>>) {
+    centers.0.clear();
+    for (e, g, aabb) in &q {
+        let c = aabb.map(|a| Vec3::from(a.center)).unwrap_or(Vec3::ZERO);
+        centers.0.insert(MainEntity::from(e), g.transform_point(c));
+    }
+}
+
 fn hash(s: &str) -> u64 {
     // FNV-1a: the same on every run and machine
     s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
@@ -34,8 +50,17 @@ pub(crate) fn extract_tie_keys(mut keys: ResMut<TieKeys>, q: bevy::render::Extra
     }
 }
 
-pub(crate) fn stable_transparent_order(keys: Res<TieKeys>, mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>) {
-    for phase in phases.values_mut() {
+pub(crate) fn stable_transparent_order(keys: Res<TieKeys>, centers: Res<Centers>, views: Query<&bevy::render::view::ExtractedView>, mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>) {
+    for (view_key, phase) in phases.iter_mut() {
+        if let Some(view) = views.iter().find(|v| v.retained_view_entity == *view_key) {
+            let rf = view.rangefinder3d();
+            for item in phase.items.values_mut() {
+                if let (bevy::core_pipeline::core_3d::TransparentSortingInfo3d::Sorted { mesh_center, .. }, Some(c)) = (&mut item.sorting_info, centers.0.get(&item.entity.1)) {
+                    *mesh_center = *c;
+                }
+                item.distance = item.sorting_info.sort_distance(&rf);
+            }
+        }
         phase.items.sort_by(|_, a, _, b| {
             a.distance.total_cmp(&b.distance)
                 .then_with(|| keys.0.get(&a.entity.1).copied().unwrap_or(0).cmp(&keys.0.get(&b.entity.1).copied().unwrap_or(0)))
@@ -51,6 +76,7 @@ pub(crate) fn install(app: &mut App) {
     }
     app.sub_app_mut(bevy::render::RenderApp)
         .init_resource::<TieKeys>()
-        .add_systems(bevy::render::ExtractSchedule, extract_tie_keys)
+        .init_resource::<Centers>()
+        .add_systems(bevy::render::ExtractSchedule, (extract_tie_keys, extract_centers))
         .add_systems(bevy::render::Render, stable_transparent_order.after(bevy::render::RenderSystems::PhaseSort).before(bevy::render::RenderSystems::Prepare));
 }
