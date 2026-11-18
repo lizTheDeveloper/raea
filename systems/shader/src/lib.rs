@@ -84,6 +84,22 @@ pub struct ExtKey {
     shader: u128,
 }
 
+impl ShaderExt {
+    /// A hash of this extension's uniform values and textures (not its shader: that has its own key), so a cache of shaded
+    /// materials tells two extensions of one shader apart.
+    pub fn values_key(&self) -> u128 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for v in &self.slots {
+            v.to_array().map(f32::to_bits).hash(&mut h);
+        }
+        for t in [&self.tex0, &self.tex1, &self.tex2, &self.tex3, &self.arr] {
+            t.as_ref().map(|t| t.id()).hash(&mut h);
+        }
+        h.finish() as u128
+    }
+}
+
 impl From<&ShaderExt> for ExtKey {
     fn from(m: &ShaderExt) -> Self {
         ExtKey { shader: m.shader }
@@ -355,12 +371,15 @@ pub struct OwnSurface;
 /// standard material and shader, `made` shared across parts), the standard one kept aside as `Shaded`.
 pub fn shade(world: &mut World, e: Entity, ext: &ShaderExt, made: &mut HashMap<(AssetId<StandardMaterial>, u128), Handle<ShadedMaterial>>) -> bool {
     let Some(std) = world.get::<MeshMaterial3d<StandardMaterial>>(e).map(|m| m.0.clone()) else { return false };
-    let h = match made.get(&(std.id(), ext.shader)) {
+    // keyed on the shader AND what the material holds (uniform values, textures): two Looks that share one shader source (the
+    // signatures' SIG_WESL) have the same shader uuid but their own uniforms, and the first's material was handed to the rest
+    let key = (std.id(), ext.shader ^ ext.values_key());
+    let h = match made.get(&key) {
         Some(h) => h.clone(),
         None => {
             let Some(base) = world.resource::<Assets<StandardMaterial>>().get(&std).cloned() else { return false };
             let h = world.resource_mut::<Assets<ShadedMaterial>>().add(ShadedMaterial { base, extension: ext.clone() });
-            made.insert((std.id(), ext.shader), h.clone());
+            made.insert(key, h.clone());
             h
         }
     };
