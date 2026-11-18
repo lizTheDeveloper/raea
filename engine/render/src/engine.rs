@@ -330,6 +330,19 @@ impl Engine {
                 self.kept.entry((t.kind.clone(), t.id.clone())).or_default().extend(t.vals.iter().map(|(k, v)| (k.clone(), v.clone())));
             }
         }
+        // (lane a, live player) a mesh row with a picture map seen first now (a cold seek straight into a scene, a cut to a
+        // new shot): its texture is made here but reaches the GPU a render later, and the mesh isn't drawn until it has, so
+        // the frame that spawned it drew bare (butterfly cold f291: wings and sphere gone, 52 mean |d| from warm) and a
+        // re-seek of the same frame drew none again. The next frame drawn warms up as a cut's does, but only then:
+        // a seek that spawns nothing textured stays one update. RAEA_NO_TEXTURE_WARM=1 turns it off.
+        let fresh_maps = std::env::var_os("RAEA_NO_TEXTURE_WARM").is_none()
+            && rows.iter().any(|t| t.kind == "mesh" && scene3d::has_maps(&t.vals) && store::find(self.app.world_mut(), &t.kind, &t.id).is_none());
+        if fresh_maps {
+            self.warm_next = true;
+            if std::env::var_os("RAEA_DUMP_MESH").is_some() {
+                eprintln!("raea live: new textured mesh rows: the next frame warms up");
+            }
+        }
         let spawned = apply_rows(self.app.world_mut(), &self.dir, rows)?;
         if spawned {
             scene3d::shade_rows(self.app.world_mut(), rows)?;
