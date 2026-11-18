@@ -31,14 +31,25 @@ pub fn shade_rows(world: &mut World, inserted: &[Tup]) -> Result<(), String> {
         let ext = shader_ext::build(world, &v, plugins::image).map_err(|e| format!("SurfaceShader: {e}"))?;
         world.insert_resource(SceneShader(ext));
     }
+    shade_mesh_shaders(world)?;
+    pass_rows(world, inserted)?;
+    compute_rows(world, inserted)
+}
+
+/// Only the new mesh rows' shaders put on (a live frame's delta: a look that mounted after the open). Not the frame passes
+/// or computes: a delta with none of those rows must leave the running ones alone (shade_rows is a load, which replaces them).
+pub fn shade_new_mesh_rows(world: &mut World) -> Result<(), String> {
+    shade_mesh_shaders(world)
+}
+
+fn shade_mesh_shaders(world: &mut World) -> Result<(), String> {
     let todo: Vec<Entity> = world.query_filtered::<Entity, With<MeshShader>>().iter(world).collect();
     let mut made = Made::new();
     for e in todo {
         let Some(s) = world.entity_mut(e).take::<MeshShader>() else { continue };
         shader_ext::put(world, e, &s.spec, plugins::image, &mut made).map_err(|err| format!("mesh {}: shader: {err}", s.id))?;
     }
-    pass_rows(world, inserted)?;
-    compute_rows(world, inserted)
+    Ok(())
 }
 
 /// Rows of `kind` in the order written (`kind`0 first).

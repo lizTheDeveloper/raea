@@ -350,8 +350,11 @@ impl Engine {
             }
         }
         let spawned = apply_rows(self.app.world_mut(), &self.dir, rows)?;
-        if spawned || fresh_shader {
+        if spawned {
             scene3d::shade_rows(self.app.world_mut(), rows)?;
+        } else if fresh_shader {
+            // not shade_rows: its frame passes and computes are a load's, and a delta without them would wipe the running ones
+            scene3d::shade_new_mesh_rows(self.app.world_mut())?;
         }
         // a camera's frame looks, as the timeline's are each frame (relational), so a live game's look turns on too
         // a set that came, went or changed its kind (another shot's sky, AO coming on): the next frame warms up (draw)
