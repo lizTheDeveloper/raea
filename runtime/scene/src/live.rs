@@ -338,7 +338,7 @@ impl LiveScene {
                 // a node column an earlier frame sent that this one doesn't give (the nodes object's order or fields changed: node{i} is
                 // another bone now): NaN, which means not given, so the old bone's pose isn't left on the new one
                 for (k, v) in r.sent.iter() {
-                    if node_column(k) && matches!(v, V::N(n) if !n.is_nan()) && !row.contains_key(k) {
+                    if is_node_key(k) && matches!(v, V::N(n) if !n.is_nan()) && !row.contains_key(k) {
                         want.insert(k.clone(), V::N(f64::NAN));
                     }
                 }
@@ -511,4 +511,9 @@ mod tests {
         assert_eq!(shot(&ls.frame(Shot { scene: &cams(1), clear: None }).0), None);
         assert_eq!(shot(&ls.frame(Shot { scene: &cams(0), clear: None }).0), Some(V::N(0.0)));
     }
+}
+
+/// `node{i}_*` alone (not sf{i}_* or tc{i}_*, which node_column also matches and whose readers don't filter NaN).
+fn is_node_key(k: &str) -> bool {
+    k.strip_prefix("node").and_then(|r| r.split_once('_')).is_some_and(|(d, _)| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
 }
