@@ -328,7 +328,14 @@ impl Engine {
     pub fn set_rows(&mut self, rows: &[Tup]) -> Result<(), String> {
         if self.replay.is_some() {
             for t in rows {
-                self.kept.entry((t.kind.clone(), t.id.clone())).or_default().extend(t.vals.iter().map(|(k, v)| (k.clone(), v.clone())));
+                let kept = self.kept.entry((t.kind.clone(), t.id.clone())).or_default();
+                for (k, v) in &t.vals {
+                    if v.is_unset() {
+                        kept.remove(k);
+                    } else {
+                        kept.insert(k.clone(), v.clone());
+                    }
+                }
             }
         }
         // (lane a, live player) a mesh row with a picture map seen first now (a cold seek straight into a scene, a cut to a

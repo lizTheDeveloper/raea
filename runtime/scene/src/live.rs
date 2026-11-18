@@ -73,6 +73,28 @@ pub(crate) fn live_dynamic(kind: &str) -> &'static [&'static str] {
     }
 }
 
+/// Whether a column that a frame's row once gave and no longer gives is taken away from the engine's row (V::unset), so the row reads
+/// as a cold load's would, the column not given. The columns a frame changes and that have no rule of their own saying what absent means:
+/// not the placement, `visible`, `opacity`, scale, colour and emissive ones (which send an explicit value), nor a panel's `src` (kept), nor `pass`, `inst` and the glitch columns (a spawn-time value the fast path never gives).
+pub(crate) fn live_resettable(kind: &str, k: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match kind {
+        "mesh" => matches!(k, "rough" | "metal" | "sh_r" | "sh_g" | "sh_b" | "rim_k" | "spec_k" | "outline_w"),
+        "decal" => matches!(k, "rough" | "metal"),
+        "panel" => matches!(k, "screen_power" | "screen_bright" | "sheet_frame" | "sheet_cols" | "sheet_rows"),
+        "light" => matches!(k, "inner" | "outer"),
+        "model" => {
+            matches!(k, "anim_t" | "look" | "cloth_frame" | "screen_power")
+                || k.strip_prefix("morph").is_some_and(digits)
+                || k.strip_prefix("mix").and_then(|r| r.strip_suffix("_t").or_else(|| r.strip_suffix("_w"))).is_some_and(digits)
+                || k.strip_prefix('g').and_then(|r| r.strip_suffix("_t").or_else(|| r.strip_suffix("_w"))).is_some_and(digits)
+                // the posed nodes' names and the surfaces' and toon specs' values (a node{i}_* pose column is cleared with NaN below)
+                || (node_column(k) && !is_node_key(k))
+        }
+        _ => false,
+    }
+}
+
 /// A camera column a render keys when it changes (raea-runtime-look camera.rs), which a live frame sends when it does:
 /// its place and look, lens, roll (up_*), view window, ambient, sky and environment, aberration, depth of field, motion
 /// blur, the paint look and its parts' rotations (*_qx..qw). The rest is the first frame's, as a render's is.
@@ -161,6 +183,13 @@ impl LiveScene {
                     vals.insert(k.to_string(), v);
                 }
             }
+        }
+        // a lens or view column an earlier frame sent that this camera no longer gives: taken away (V::unset), so a cut to a camera
+        // without a focus, view window or lens reads as the bake's (a cold row's) camera, not the last one's
+        let stale: Vec<String> = sent.keys().filter(|k| (matches!(k.as_str(), "fov" | "focus" | "dof_aperture") || ["lens_", "mb_", "up_", "view_"].iter().any(|p| k.starts_with(p))) && !cam.contains_key(k.as_str())).cloned().collect();
+        for k in stale {
+            sent.remove(&k);
+            vals.insert(k, V::unset());
         }
         (!vals.is_empty()).then(|| raea_core_program::eval::Tup { kind: "camera".into(), id: "cam".into(), vals })
     }
@@ -382,11 +411,17 @@ impl LiveScene {
             if kind == "light" {
                 want.retain(|k, _| k != "visible");
             }
-            let changed: BTreeMap<String, V> = want.into_iter().filter(|(k, v)| r.sent.get(k) != Some(v)).collect();
+            // a column an earlier frame sent that this row no longer has: taken away (V::unset), as a cold row lacking it
+            let gone_cols: Vec<String> = r.sent.keys().filter(|k| live_resettable(&kind, k) && !row.contains_key(k.as_str()) && !want.contains_key(k.as_str())).cloned().collect();
+            let mut changed: BTreeMap<String, V> = want.into_iter().filter(|(k, v)| r.sent.get(k) != Some(v)).collect();
+            for (k, v) in &changed {
+                r.sent.insert(k.clone(), v.clone());
+            }
+            for k in gone_cols {
+                r.sent.remove(&k);
+                changed.insert(k, V::unset());
+            }
             if !changed.is_empty() {
-                for (k, v) in &changed {
-                    r.sent.insert(k.clone(), v.clone());
-                }
                 out.push(raea_core_program::eval::Tup { kind, id, vals: changed });
             }
         }

@@ -260,6 +260,10 @@ impl FrameRows {
         }
         let o = self.over.entry(r).or_default();
         for (k, v) in vals {
+            if v.is_unset() {
+                o.remove(k);
+                continue;
+            }
             match o.get_mut(k) {
                 Some(x) => *x = v.clone(),
                 None => {

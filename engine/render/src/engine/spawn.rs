@@ -135,6 +135,11 @@ pub fn apply_rows(world: &mut World, dir: &Path, rows: &[Tup]) -> Result<bool, S
                 }
                 if let Some(row) = r.and_then(|r| fr.live_row_mut(r)) {
                     for (k, v) in &t.vals {
+                        // a column the row no longer has (V::unset): taken out, as a cold row without it
+                        if v.is_unset() {
+                            row.remove(k);
+                            continue;
+                        }
                         match row.get_mut(k) {
                             Some(x) => *x = v.clone(),
                             None => {

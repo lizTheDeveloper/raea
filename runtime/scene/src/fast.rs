@@ -285,6 +285,12 @@ impl LiveScene {
                     changed.insert(k.to_string(), v);
                 }
             }
+            // a column an earlier frame sent that this part no longer gives: taken away (V::unset), as in `diff`
+            let gone_cols: Vec<String> = r.sent.keys().filter(|k| live_resettable(kind, k) && !want[..nw].iter().any(|w| w.0 == k.as_str())).cloned().collect();
+            for k in gone_cols {
+                r.sent.remove(&k);
+                changed.insert(k, V::unset());
+            }
             if !changed.is_empty() {
                 out.push(raea_core_program::eval::Tup { kind: kind.to_string(), id: id.clone(), vals: changed });
             }

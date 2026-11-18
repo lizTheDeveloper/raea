@@ -12,7 +12,19 @@ pub enum V {
     S(std::sync::Arc<str>),
 }
 
+/// The value a live frame sends for a column its row no longer has: the receiver removes the column from the row (Engine::set_rows,
+/// FrameRows::set_over), so the row reads as a cold load's would, the column not given. Never a column's real value.
+pub const UNSET: &str = "\u{1}unset";
+
 impl V {
+    /// A column taken away (see UNSET).
+    pub fn unset() -> V {
+        V::S(UNSET.into())
+    }
+    /// Whether this is the removal marker.
+    pub fn is_unset(&self) -> bool {
+        matches!(self, V::S(s) if &**s == UNSET)
+    }
     /// A string value from anything that makes one.
     pub fn s(s: impl Into<std::sync::Arc<str>>) -> V {
         V::S(s.into())
