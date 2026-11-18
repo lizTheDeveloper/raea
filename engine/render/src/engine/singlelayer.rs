@@ -28,9 +28,6 @@ pub(crate) fn mark(
 ) {
     for (e, m, has) in &q {
         let on = mats.get(&m.0).is_some_and(|m| m.extension.single_layer());
-        if std::env::var("RAEA_SINGLE_DEBUG").is_ok() {
-            eprintln!("single-layer mark {e:?}: material {} on {on}", mats.get(&m.0).is_some());
-        }
         if on && !has {
             commands.entity(e).insert(SingleLayer);
         } else if !on && has {
@@ -111,35 +108,23 @@ pub(crate) fn prepass(groups: Res<Groups>, cache: Res<PipelineCache>, mut made: 
                         ds.depth_write_enabled = Some(true);
                         // pushed back a hair (reverse Z: smaller is farther), so the same surface's colour draw, a different pipeline
                         // whose depth need not match to the last bit, passes GreaterEqual against it
-                        if !sl("nobias") {
-                            ds.bias.constant = std::env::var("SL_BC").ok().and_then(|v| v.parse().ok()).unwrap_or(-8);
-                            ds.bias.slope_scale = std::env::var("SL_BS").ok().and_then(|v| v.parse().ok()).unwrap_or(-1.0);
-                        }
+                        ds.bias.constant = -8;
+                        ds.bias.slope_scale = -1.0;
                     }
                     if let Some(f) = dp.fragment.as_mut() {
                         for t in f.targets.iter_mut().flatten() {
-                            if !sl("precolor") {
-                                t.write_mask = ColorWrites::empty();
-                            }
+                            t.write_mask = ColorWrites::empty();
                         }
                     }
                     dp.label = Some("single-layer depth".into());
-                    if std::env::var("RAEA_SINGLE_DEBUG").is_ok() {
-                        eprintln!("single-layer pipeline {:?}: compare {:?} write {:?} members {}", it.pipeline, cache.try_get_render_pipeline_descriptor(it.pipeline).and_then(|d| d.depth_stencil.as_ref().map(|x| (x.depth_compare, x.depth_write_enabled))), (), member.len());
-                    }
                     let v = (cache.queue_render_pipeline(dp), cache.queue_render_pipeline(d));
                     made.0.insert(it.pipeline, v);
                     made.0.insert(v.1, v);
                     v
                 }
             };
-            if !sl("keepcol") {
-                it.pipeline = col;
-            }
-            if sl("nopre") {
-                continue;
-            }
-            adds.push(Transparent3d { pipeline: if sl("dup") { col } else { pre }, batch_range: 0..0, extra_index: bevy::render::render_phase::PhaseItemExtraIndex::None, sorting_info: it.sorting_info, distance: it.distance, entity: it.entity, draw_function: it.draw_function, indexed: it.indexed });
+            it.pipeline = col;
+            adds.push(Transparent3d { pipeline: pre, batch_range: 0..0, extra_index: bevy::render::render_phase::PhaseItemExtraIndex::None, sorting_info: it.sorting_info, distance: it.distance, entity: it.entity, draw_function: it.draw_function, indexed: it.indexed });
         }
         // a transient item is keyed apart from its mesh's own (the placeholder render entity, the mesh's main entity)
         let mut pre: HashMap<K, (usize, usize)> = HashMap::default();
@@ -156,27 +141,7 @@ pub(crate) fn prepass(groups: Res<Groups>, cache: Res<PipelineCache>, mut made: 
             (_, Some((p, j))) => (*p, 1u8, *j),
             _ => (i, 0u8, i),
         })).collect();
-        if !sl("norank") {
-            phase.items.sort_by(|k1, _, k2, _| rank[k1].cmp(&rank[k2]));
-        }
-    }
-}
-
-/// RAEA_SINGLE_LAYER=a,b,c: experiment switches (nobias, precolor, keepcol, nopre)
-fn sl(k: &str) -> bool {
-    std::env::var("RAEA_SINGLE_LAYER").is_ok_and(|v| v.split(',').any(|x| x == k))
-}
-
-pub(crate) fn dump(groups: Res<Groups>, mut n: Local<u32>, phases: Res<ViewSortedRenderPhases<Transparent3d>>) {
-    if groups.0.is_empty() || *n > 1 {
-        return;
-    }
-    *n += 1;
-    for phase in phases.values() {
-        eprintln!("SL dump: {} items, {} transient", phase.items.len(), phase.transient_items.len());
-        for (i, (k, it)) in phase.items.iter().enumerate() {
-            eprintln!("SL  {i} key {:?} main {:?} pipe {} range {:?} extra {:?} dist {:.3} grouped {}", k.0, it.entity.1, it.pipeline.id(), it.batch_range, it.extra_index, it.distance, groups.0.contains_key(&it.entity.1));
-        }
+        phase.items.sort_by(|k1, _, k2, _| rank[k1].cmp(&rank[k2]));
     }
 }
 
@@ -188,6 +153,5 @@ pub(crate) fn install(app: &mut App) {
     app.sub_app_mut(bevy::render::RenderApp)
         .init_resource::<Groups>()
         .add_systems(bevy::render::ExtractSchedule, extract_groups)
-        .add_systems(bevy::render::Render, dump.after(bevy::render::RenderSystems::PrepareResources).before(bevy::render::RenderSystems::Render))
         .add_systems(bevy::render::Render, prepass.after(bevy::render::RenderSystems::PhaseSort).after(super::tsort::stable_transparent_order).before(bevy::render::RenderSystems::Prepare));
 }
